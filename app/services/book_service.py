@@ -94,6 +94,12 @@ class BookService:
         if not parsed:
             raise ValueError("Failed to parse Gemini response")
         title, content = parsed
+        # Handle Gemini returning arrays instead of strings
+        if isinstance(content, list):
+            content = " ".join(str(x) for x in content)
+        if isinstance(title, list):
+            title = " ".join(str(x) for x in title)
+
         if not title or not content:
             raise ValueError("Gemini response missing title/content")
 

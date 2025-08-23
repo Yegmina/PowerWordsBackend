@@ -5,6 +5,7 @@ Handles generation of AI books using Gemini and DB persistence.
 
 import logging
 from typing import Optional
+import json
 
 from app.models.book import (
     BookGenerationRequest,
@@ -46,14 +47,20 @@ class BookService:
             base_prompt += " " + req.additional_prompt.strip()
         # Output requirement so parsing is easy
         base_prompt += (
-            " Return ONLY JSON with keys 'title' and 'content'. "
-            "Limit content to max 300 words."
+            " Return ONLY raw JSON (no markdown or code fences) with keys 'title' and 'content'. "
+            "Limit content to maximum 300 words."
         )
         return base_prompt
 
     def _parse_gemini_response(self, text: str) -> Optional[tuple]:
         """Extract title and content from Gemini raw response."""
-        import json, re
+        import re
+
+        # Remove markdown code fences if present
+        fence_pattern = r"```[a-zA-Z]*\s*([\s\S]*?)\s*```"
+        m = re.search(fence_pattern, text)
+        if m:
+            text = m.group(1).strip()
 
         # Try direct JSON
         try:

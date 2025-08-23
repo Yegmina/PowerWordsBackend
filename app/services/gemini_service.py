@@ -173,3 +173,58 @@ Translation:"""
             return result is not None
         except Exception:
             return False
+
+    async def generate_translation(self, word: str, source_lang: str, target_lang: str, context: str = None) -> str:
+        """
+        Generate a translation for a word using Gemini API.
+        Returns the translated text.
+        """
+        if not self.api_key:
+            raise ValueError("Gemini API key is not configured.")
+
+        prompt = self._build_translation_prompt(word, source_lang, target_lang, context)
+        translation_text = await self.generate_content(prompt)
+        return translation_text
+
+    # ------------------------------------------------------------------
+    # Generic content generation (e.g., AI books)
+    # ------------------------------------------------------------------
+
+    async def generate_content(self, prompt: str) -> str:
+        """Send an arbitrary prompt to Gemini and return raw text."""
+        if not self.api_key:
+            raise ValueError("Gemini API key is not configured.")
+
+        headers = {"Content-Type": "application/json"}
+        payload = {
+            "contents": [
+                {"parts": [{"text": prompt}]}
+            ]
+        }
+
+        try:
+            async with httpx.AsyncClient() as client:
+                response = await client.post(
+                    f"{self.BASE_URL}?key={self.api_key}",
+                    json=payload,
+                    headers=headers,
+                    timeout=60.0,
+                )
+                response.raise_for_status()
+                data = response.json()
+                if "candidates" in data and data["candidates"]:
+                    text_parts = []
+                    for part in data["candidates"][0].get("content", {}).get("parts", []):
+                        if "text" in part:
+                            text_parts.append(part["text"].strip())
+                    return "\n".join(text_parts)
+                raise ValueError("Gemini response missing content")
+        except httpx.HTTPStatusError as e:
+            logger.error(f"Gemini API HTTP error: {e.response.status_code} - {e.response.text}")
+            raise ValueError(f"Gemini API error: {e.response.status_code} - {e.response.text}")
+        except httpx.RequestError as e:
+            logger.error(f"Gemini API request error: {e}")
+            raise ValueError(f"Gemini API request failed: {e}")
+        except Exception as e:
+            logger.error(f"Unexpected Gemini API error: {e}")
+            raise

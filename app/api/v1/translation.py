@@ -7,16 +7,44 @@ from fastapi import APIRouter, HTTPException, status, Depends
 import logging
 from app.models.translation import TranslationRequest, TranslationResult
 from app.services.translation_service import TranslationService
+from app.repositories.user_repository import UserRepository
+from app.models.user import UserInDB
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/translation", tags=["Translation"])
 
 # Initialize the translation service
 translation_service = TranslationService()
+user_repository = UserRepository()
+
+
+async def validate_user(request: TranslationRequest) -> UserInDB:
+    """
+    Dependency function to validate that a user exists.
+    
+    Args:
+        request: The translation request containing user_id
+        
+    Returns:
+        UserInDB: The validated user object
+        
+    Raises:
+        HTTPException: If user is not found
+    """
+    user = await user_repository.get_user_by_id(request.user_id)
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail=f"Invalid user ID: {request.user_id}. User not found in database."
+        )
+    return user
 
 
 @router.post("/translate", response_model=TranslationResult, status_code=status.HTTP_200_OK)
-async def translate(request: TranslationRequest) -> TranslationResult:
+async def translate(
+    request: TranslationRequest,
+    validated_user: UserInDB = Depends(validate_user)
+) -> TranslationResult:
     """
     Translate a word from one language to another.
     
@@ -32,7 +60,8 @@ async def translate(request: TranslationRequest) -> TranslationResult:
             - translated_language: Target language code (e.g., "en")
             - word: The word to translate
             - context: Optional context for better translation
-            - user_id: ID of the requesting user
+            - user_id: ID of the requesting user (must be valid)
+        validated_user: UserInDB object (validated by dependency)
     
     Returns:
         TranslationResult with:
@@ -46,7 +75,7 @@ async def translate(request: TranslationRequest) -> TranslationResult:
     try:
         logger.info(
             f"Translation request: '{request.word}' from {request.original_language} "
-            f"to {request.translated_language} by user {request.user_id}"
+            f"to {request.translated_language} by user {validated_user.login_id} (ID: {validated_user.id})"
         )
         
         # Validate language codes

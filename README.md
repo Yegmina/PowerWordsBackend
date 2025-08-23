@@ -162,9 +162,14 @@ Translate words between languages with intelligent fallback.
   "translated_language": "en",
   "word": "kiitos",
   "context": "optional context for better translation",
-  "user_id": "user-123"
+  "user_id": "550e8400-e29b-41d4-a716-446655440000"
 }
 ```
+
+**Authentication:**
+- `user_id` must be a valid UUID that exists in the database
+- Invalid or non-existent user IDs will return `401 Unauthorized`
+- Users must be created via the `/api/v1/auth/login` endpoint first
 
 **Response:**
 ```json
@@ -342,6 +347,12 @@ This will:
 ## 🔒 Security Notes
 
 ⚠️ **CRITICAL SECURITY UPDATE**: API keys have been removed from the codebase for security.
+
+### 🛡️ **User Validation (NEW)**
+- **Translation API**: Now requires valid `user_id` that exists in the database
+- **Authentication**: Invalid user IDs return `401 Unauthorized` 
+- **Rate Limiting**: Prepared for future implementation of call limits per user
+- **Security**: Prevents unauthorized access to translation services
 
 ### ✅ **Security Measures Implemented:**
 

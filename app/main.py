@@ -80,42 +80,26 @@ async def health_check():
     Application health check endpoint.
     Checks overall application and database health.
     """
-    try:
-        db_healthy = db.health_check()
-        
-        return {
-            "status": "healthy" if db_healthy else "degraded",
-            "app": {
-                "name": settings.app_name,
-                "version": settings.app_version
-            },
-            "database": {
-                "status": "connected" if db_healthy else "disconnected"
-            },
-            "timestamp": "2025-08-23T12:00:00Z"
+    db_healthy = db.health_check()
+    
+    return {
+        "status": "healthy" if db_healthy else "degraded",
+        "app": {
+            "name": settings.app_name,
+            "version": settings.app_version
+        },
+        "database": {
+            "status": "connected" if db_healthy else "disconnected"
         }
-    except Exception as e:
-        logger.error(f"Health check failed: {e}")
-        return {
-            "status": "unhealthy",
-            "error": str(e),
-            "app": {
-                "name": settings.app_name,
-                "version": settings.app_version
-            }
-        }
+    }
 
 
 if __name__ == "__main__":
     import uvicorn
-    import os
-    
-    # Get port from environment variable (for Render) or use default
-    port = int(os.environ.get("PORT", settings.port))
     
     uvicorn.run(
         "app.main:app",
         host=settings.host,
-        port=port,
+        port=settings.port,
         reload=settings.debug
     )

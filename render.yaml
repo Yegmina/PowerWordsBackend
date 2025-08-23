@@ -3,7 +3,7 @@ services:
     name: powerwords-backend
     env: python
     buildCommand: pip install -r requirements.txt
-    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1
     envVars:
       - key: PYTHON_VERSION
         value: 3.11.0
@@ -17,5 +17,3 @@ services:
         value: false
       - key: HOST
         value: 0.0.0.0
-      - key: PORT
-        value: 8000

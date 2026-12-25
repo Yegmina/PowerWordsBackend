@@ -1,13 +1,13 @@
 """
-Translation model definitions.
-Defines data structures for translation operations.
+Translation model definitions (single-word and batch translation).
+Compatible with both Pydantic v1 and Pydantic v2.
 """
 
 from datetime import datetime
-from typing import Optional, List, Dict, Any
-from pydantic import BaseModel, Field, validator
+from typing import Any, Dict, List, Optional
 from uuid import UUID
 import re
+from pydantic import BaseModel, Field
 
 
 class TranslationRequest(BaseModel):
@@ -16,17 +16,29 @@ class TranslationRequest(BaseModel):
     translated_language: str = Field(..., min_length=2, max_length=10)
     word: str = Field(..., min_length=1, max_length=500)
     context: Optional[str] = Field(None, max_length=2000)
-    user_id: str = Field(..., min_length=1)
-    
-    @validator('original_language', 'translated_language')
-    def validate_language_code(cls, v):
-        """Validate language codes are lowercase."""
-        return v.lower()
-    
-    @validator('word')
-    def validate_word(cls, v):
-        """Trim whitespace from word."""
-        return v.strip()
+    user_id: str = Field("guest", min_length=1)
+
+
+class BatchTranslationRequest(BaseModel):
+    """Model for translating up to 60 words in one cheap Flash-Lite call."""
+    original_language: str = Field("fi", min_length=2, max_length=10)
+    translated_language: str = Field("en", min_length=2, max_length=10)
+    words: List[str] = Field(..., min_items=1, max_items=80)
+    context: Optional[str] = Field(None, max_length=1000)
+    user_id: Optional[str] = Field("guest")
+
+
+class BatchTranslationItem(BaseModel):
+    word: str
+    translation: str
+
+
+class BatchTranslationResult(BaseModel):
+    success: bool
+    source_language: str
+    target_language: str
+    model_used: Optional[str] = ""
+    items: List[BatchTranslationItem] = Field(default_factory=list)
 
 
 class TranslationEntry(BaseModel):
@@ -40,19 +52,15 @@ class TranslationEntry(BaseModel):
     created_at: Optional[datetime] = None
     created_by: Optional[UUID] = None
     is_verified: bool = False
-    
-    class Config:
-        from_attributes = True
-    
+
     def to_dict(self) -> Dict[str, Any]:
-        """Convert to dictionary for database storage."""
-        data = self.dict()
-        if data.get('id'):
-            data['id'] = str(data['id'])
-        if data.get('created_by'):
-            data['created_by'] = str(data['created_by'])
-        if data.get('created_at'):
-            data['created_at'] = data['created_at'].isoformat()
+        data = self.model_dump() if hasattr(self, "model_dump") else self.dict()
+        if data.get("id"):
+            data["id"] = str(data["id"])
+        if data.get("created_by"):
+            data["created_by"] = str(data["created_by"])
+        if isinstance(data.get("created_at"), datetime):
+            data["created_at"] = data["created_at"].isoformat()
         return data
 
 
@@ -68,66 +76,40 @@ class TranslationResult(BaseModel):
 
 class WordNormalizer:
     """Utility class for word normalization steps."""
-    
+
     @staticmethod
     def normalize_steps(word: str) -> List[str]:
-        """
-        Generate normalized versions of a word in order of preference.
-        Returns list of normalized versions to try.
-        """
-        normalized_versions = [word]  # Original
-        
-        # Step 1: Lowercase
+        normalized_versions = [word]
         lowercase = word.lower()
         if lowercase != word:
             normalized_versions.append(lowercase)
-        
-        # Step 2: Remove all symbols except hyphen
-        symbols_removed = re.sub(r'[^\w\s-]', '', lowercase)
+        symbols_removed = re.sub(r"[^\w\s-]", "", lowercase)
         if symbols_removed != lowercase and symbols_removed not in normalized_versions:
             normalized_versions.append(symbols_removed)
-        
-        # Step 3: Remove all spaces
-        no_spaces = symbols_removed.replace(' ', '')
+        no_spaces = symbols_removed.replace(" ", "")
         if no_spaces != symbols_removed and no_spaces not in normalized_versions:
             normalized_versions.append(no_spaces)
-        
-        # Step 4: Remove hyphens
-        no_hyphens = no_spaces.replace('-', '')
+        no_hyphens = no_spaces.replace("-", "")
         if no_hyphens != no_spaces and no_hyphens not in normalized_versions:
             normalized_versions.append(no_hyphens)
-        
-        return normalized_versions
+        return [v for v in normalized_versions if v]
 
 
 class TranslationPriority:
     """Utility class for calculating translation priority."""
-    
-    VERIFIED_BONUS = 1000000  # Ensures verified always on top
+
+    VERIFIED_BONUS = 1000000
     CONTEXT_MATCH_BONUS = 10000
-    
+
     @staticmethod
     def calculate_priority(
         entry: TranslationEntry,
         user_context: Optional[str] = None,
-        exact_context_match: bool = False
+        exact_context_match: bool = False,
     ) -> int:
-        """
-        Calculate priority score for a translation entry.
-        Higher score = higher priority.
-        """
-        score = entry.priority  # Base priority
-        
-        # Add usage count to score
-        score += entry.usage_count
-        
-        # Verified translations get massive bonus
+        score = entry.priority + entry.usage_count
         if entry.is_verified:
             score += TranslationPriority.VERIFIED_BONUS
-        
-        # Context matching bonus (will be enhanced with embeddings later)
-        if user_context and entry.context:
-            if exact_context_match:
-                score += TranslationPriority.CONTEXT_MATCH_BONUS
-        
+        if user_context and entry.context and exact_context_match:
+            score += TranslationPriority.CONTEXT_MATCH_BONUS
         return score

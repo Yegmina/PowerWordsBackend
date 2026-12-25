@@ -124,7 +124,7 @@ class BookService:
     # ------------------------------------------------------------------
     # 1. AI Story / Book Generator
     # ------------------------------------------------------------------
-    async def generate_book(self, req: BookGenerationRequest) -> BookResponse:
+    async def generate_book(self, req: BookGenerationRequest, api_key_override: Optional[str] = None) -> BookResponse:
         lang_code = (req.language or "fi").lower()
         lang_name = GeminiService.LANGUAGE_NAMES.get(lang_code, lang_code.upper())
         word_limit = max(80, min(req.word_count or 260, 750))
@@ -152,7 +152,8 @@ class BookService:
             '}'
         )
 
-        raw_text, model_used = await self.gemini_service.generate_text_with_meta(
+        gemini_client = GeminiService(api_key_override) if api_key_override else self.gemini_service
+        raw_text, model_used = await gemini_client.generate_text_with_meta(
             prompt=prompt,
             model_tier=req.model_tier or "cheap",
             json_mode=True,
@@ -202,7 +203,7 @@ class BookService:
     # ------------------------------------------------------------------
     # 2. Photo / Camera Page -> Interactive Reading Material (OCR + AI)
     # ------------------------------------------------------------------
-    async def create_book_from_image(self, req: BookFromImageRequest) -> BookResponse:
+    async def create_book_from_image(self, req: BookFromImageRequest, api_key_override: Optional[str] = None) -> BookResponse:
         lang_code = (req.language or "fi").lower()
         target_lang_name = GeminiService.LANGUAGE_NAMES.get(lang_code, lang_code.upper())
         gloss_lang_name = GeminiService.LANGUAGE_NAMES.get((req.translation_language or "en").lower(), "English")
@@ -245,7 +246,8 @@ class BookService:
             "}"
         )
 
-        raw_text, model_used = await self.gemini_service.generate_multimodal_with_meta(
+        gemini_client = GeminiService(api_key_override) if api_key_override else self.gemini_service
+        raw_text, model_used = await gemini_client.generate_multimodal_with_meta(
             prompt=prompt,
             image_base64=req.image_base64,
             mime_type=req.mime_type or "image/jpeg",
@@ -297,7 +299,7 @@ class BookService:
     # ------------------------------------------------------------------
     # 3. Imported File / Clipboard Text Enhancer + Glossary Extractor
     # ------------------------------------------------------------------
-    async def enhance_imported_text(self, req: BookEnhanceTextRequest) -> BookResponse:
+    async def enhance_imported_text(self, req: BookEnhanceTextRequest, api_key_override: Optional[str] = None) -> BookResponse:
         lang_code = (req.language or "fi").lower()
         target_lang_name = GeminiService.LANGUAGE_NAMES.get(lang_code, lang_code.upper())
         gloss_lang_name = GeminiService.LANGUAGE_NAMES.get((req.translation_language or "en").lower(), "English")
@@ -331,7 +333,8 @@ class BookService:
             '{"title": "...", "summary": "...", "content": "...", "vocabulary": [{"word": "...", "translation": "..."}]}'
         )
 
-        raw_text, model_used = await self.gemini_service.generate_text_with_meta(
+        gemini_client = GeminiService(api_key_override) if api_key_override else self.gemini_service
+        raw_text, model_used = await gemini_client.generate_text_with_meta(
             prompt=prompt,
             model_tier=req.model_tier or "cheap",
             json_mode=True,

@@ -7,6 +7,7 @@ and ultra-cheap Gemini Flash-Lite single & batch translation.
 from collections import OrderedDict
 import logging
 from typing import Dict, List, Optional, Tuple
+import httpx
 
 from app.database.connection import db
 from app.models.translation import (
@@ -65,7 +66,7 @@ class TranslationService:
         while len(cls._memory_cache) > cls._MAX_CACHE_SIZE:
             cls._memory_cache.popitem(last=False)
 
-    async def translate(self, request: TranslationRequest) -> TranslationResult:
+    async def translate(self, request: TranslationRequest, api_key_override: Optional[str] = None) -> TranslationResult:
         src = request.original_language.lower().strip()
         tgt = request.translated_language.lower().strip()
         word = request.word.strip()
@@ -113,12 +114,17 @@ class TranslationService:
                 db.mark_unavailable()
 
         # 3. Gemini Flash-Lite translation
-        gemini_translation = await self.gemini_service.translate_word(
+        gemini_client = GeminiService(api_key_override) if api_key_override else self.gemini_service
+        gemini_translation = await gemini_client.translate_word(
             word=word,
             source_language=src,
             target_language=tgt,
             context=request.context,
         )
+
+        # 3b. Resilient fallback dictionary lookup if Gemini quota/credits are depleted
+        if not gemini_translation:
+            gemini_translation = await self._fallback_public_translate(word, src, tgt)
 
         if gemini_translation:
             self._cache_put(src, tgt, word, gemini_translation)
@@ -156,7 +162,7 @@ class TranslationService:
             message="Failed to generate translation",
         )
 
-    async def translate_batch(self, request: BatchTranslationRequest) -> BatchTranslationResult:
+    async def translate_batch(self, request: BatchTranslationRequest, api_key_override: Optional[str] = None) -> BatchTranslationResult:
         src = request.original_language.lower().strip()
         tgt = request.translated_language.lower().strip()
 
@@ -175,7 +181,8 @@ class TranslationService:
 
         model_used = "cache"
         if missing:
-            batch_map, model_used = await self.gemini_service.translate_batch(
+            gemini_client = GeminiService(api_key_override) if api_key_override else self.gemini_service
+            batch_map, model_used = await gemini_client.translate_batch(
                 words=missing,
                 source_language=src,
                 target_language=tgt,
@@ -192,6 +199,25 @@ class TranslationService:
             model_used=model_used,
             items=items,
         )
+
+    @staticmethod
+    async def _fallback_public_translate(word: str, src: str, tgt: str) -> Optional[str]:
+        """Lightweight public translation fallback when Gemini API credits/quota are temporarily exhausted."""
+        try:
+            async with httpx.AsyncClient() as client:
+                resp = await client.get(
+                    "https://api.mymemory.translated.net/get",
+                    params={"q": word, "langpair": f"{src}|{tgt}"},
+                    timeout=8.0,
+                )
+                if resp.status_code == 200:
+                    data = resp.json()
+                    txt = str(data.get("responseData", {}).get("translatedText") or "").strip()
+                    if txt and "MYMEMORY WARNING" not in txt.upper():
+                        return txt
+        except Exception as e:
+            logger.warning(f"Fallback translation skipped: {e}")
+        return None
 
     async def _prioritize_translations(
         self,

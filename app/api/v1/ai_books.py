@@ -7,7 +7,7 @@ imported text enhancement, and active Gemini model inspection.
 import base64
 import logging
 from typing import Optional
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile, status
+from fastapi import APIRouter, File, Form, Header, HTTPException, UploadFile, status
 
 from app.core.config import settings
 from app.models.book import (
@@ -40,10 +40,13 @@ async def get_available_models():
 
 
 @router.post("/generate", response_model=BookResponse, status_code=status.HTTP_201_CREATED)
-async def generate_book(request: BookGenerationRequest):
+async def generate_book(
+    request: BookGenerationRequest,
+    x_gemini_api_key: Optional[str] = Header(None),
+):
     """Generate a new AI-powered short book using Gemini Flash-Lite or Gemini 4."""
     try:
-        return await book_service.generate_book(request)
+        return await book_service.generate_book(request, api_key_override=x_gemini_api_key)
     except ValueError as e:
         logger.warning(f"Book generation validation/AI error: {e}")
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
@@ -53,10 +56,13 @@ async def generate_book(request: BookGenerationRequest):
 
 
 @router.post("/from-image", response_model=BookResponse, status_code=status.HTTP_201_CREATED)
-async def create_book_from_image(request: BookFromImageRequest):
+async def create_book_from_image(
+    request: BookFromImageRequest,
+    x_gemini_api_key: Optional[str] = Header(None),
+):
     """Turn a photographed book page / screenshot (base64 JPEG/PNG) into interactive reading material."""
     try:
-        return await book_service.create_book_from_image(request)
+        return await book_service.create_book_from_image(request, api_key_override=x_gemini_api_key)
     except ValueError as e:
         logger.warning(f"Page photo scan failed: {e}")
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
@@ -102,10 +108,13 @@ async def create_book_from_image_upload(
 
 
 @router.post("/enhance-text", response_model=BookResponse, status_code=status.HTTP_201_CREATED)
-async def enhance_imported_text(request: BookEnhanceTextRequest):
+async def enhance_imported_text(
+    request: BookEnhanceTextRequest,
+    x_gemini_api_key: Optional[str] = Header(None),
+):
     """Clean, simplify, or translate imported text files / clipboard text and extract a glossary."""
     try:
-        return await book_service.enhance_imported_text(request)
+        return await book_service.enhance_imported_text(request, api_key_override=x_gemini_api_key)
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
     except Exception as e:

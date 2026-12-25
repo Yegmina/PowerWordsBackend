@@ -34,10 +34,10 @@ class GeminiService:
 
     GEMINI4_FALLBACK_CHAIN = [
         "gemini-4-hydrogen",
-        "gemini-3.8-flash",
-        "gemini-3.5-flash",
+        "gemini-4-helium",
+        "gemini-4-neon",
         "gemini-3.5-flash-lite",
-        "gemini-2.5-flash",
+        "gemini-3.1-flash-lite",
         "gemini-2.5-flash-lite",
     ]
 
@@ -61,8 +61,8 @@ class GeminiService:
         "ko": "Korean",
     }
 
-    def __init__(self) -> None:
-        self.api_key = settings.gemini_api_key
+    def __init__(self, api_key_override: Optional[str] = None) -> None:
+        self.api_key = (api_key_override or "").strip() or settings.gemini_api_key
         if not self.api_key:
             logger.warning("GEMINI_API_KEY not configured")
 
@@ -95,7 +95,7 @@ class GeminiService:
                         short = raw_name.replace("models/", "").strip()
                         # Skip specialized audio-only / embedding / image-gen-only endpoints
                         lowered = short.lower()
-                        if any(skip in lowered for skip in ("tts", "embedding", "imagen", "veo", "aqa", "audio", "robotics", "computer-use")):
+                        if any(skip in lowered for skip in ("tts", "embedding", "imagen", "veo", "aqa", "audio", "robotics", "computer-use", "-image")):
                             continue
                         if short.startswith("gemini-"):
                             models.append(short)
@@ -207,6 +207,14 @@ class GeminiService:
                             GeminiService._preferred_working_by_tier[tier_key] = model_id
                             return text, model_id
                         last_error = f"Empty candidates from {model_id}"
+                    elif resp.status_code == 402:
+                        # 402 = AI Studio project prepayment credits depleted; try remaining candidates in case a free-tier model is allowed, else surface clear billing message
+                        last_error = (
+                            f"Google AI Studio credits depleted (HTTP 402 on {model_id}). "
+                            "Top up prepayment credits at aistudio.google.com or provide a fresh GEMINI_API_KEY."
+                        )
+                        logger.warning(f"Model {model_id} returned HTTP 402 (credits depleted), trying next...")
+                        continue
                     elif resp.status_code in (400, 403, 404, 429, 500, 503):
                         # If json_mode caused a 400 on an older/preview model, retry once without responseMimeType
                         if resp.status_code == 400 and json_mode and "responseMimeType" in resp.text:

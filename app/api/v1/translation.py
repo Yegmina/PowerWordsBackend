@@ -4,7 +4,8 @@ Handles single-word and batch translation endpoints without failing when Supabas
 """
 
 import logging
-from fastapi import APIRouter, HTTPException, status
+from typing import Optional
+from fastapi import APIRouter, Header, HTTPException, status
 
 from app.core.config import settings
 from app.models.translation import (
@@ -24,8 +25,11 @@ VALID_LANGUAGES = {"fi", "en", "sv", "de", "fr", "es", "ru", "uk", "ja", "zh", "
 
 
 @router.post("/translate", response_model=TranslationResult, status_code=status.HTTP_200_OK)
-async def translate(request: TranslationRequest) -> TranslationResult:
-    """Translate a single word or short phrase (cached + Gemini Flash-Lite)."""
+async def translate(
+    request: TranslationRequest,
+    x_gemini_api_key: Optional[str] = Header(None),
+) -> TranslationResult:
+    """Translate a single word or short phrase (cached + Gemini Flash-Lite + public fallback)."""
     src = request.original_language.lower().strip()
     tgt = request.translated_language.lower().strip()
 
@@ -34,14 +38,17 @@ async def translate(request: TranslationRequest) -> TranslationResult:
     if tgt not in VALID_LANGUAGES:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Unsupported target language: {tgt}")
 
-    result = await translation_service.translate(request)
+    result = await translation_service.translate(request, api_key_override=x_gemini_api_key)
     if not result.success:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=result.message or "Translation not found")
     return result
 
 
 @router.post("/translate-batch", response_model=BatchTranslationResult, status_code=status.HTTP_200_OK)
-async def translate_batch(request: BatchTranslationRequest) -> BatchTranslationResult:
+async def translate_batch(
+    request: BatchTranslationRequest,
+    x_gemini_api_key: Optional[str] = Header(None),
+) -> BatchTranslationResult:
     """Translate up to 60 words in one single cheap Flash-Lite JSON call."""
     src = request.original_language.lower().strip()
     tgt = request.translated_language.lower().strip()
@@ -49,7 +56,7 @@ async def translate_batch(request: BatchTranslationRequest) -> BatchTranslationR
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Unsupported language code")
 
     try:
-        return await translation_service.translate_batch(request)
+        return await translation_service.translate_batch(request, api_key_override=x_gemini_api_key)
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
     except Exception as e:
